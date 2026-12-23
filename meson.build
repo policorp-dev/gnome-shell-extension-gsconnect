@@ -4,7 +4,7 @@
 
 project('gsconnect',
   'c',
-  version: '58',
+  version: '74',
   meson_version: '>= 0.59.0',
 )
 

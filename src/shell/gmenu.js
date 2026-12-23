@@ -10,7 +10,7 @@ import St from 'gi://St';
 
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-import {getIcon} from './utils.js';
+import {HAS_CLUTTER_CONTROLLERS, HAS_ST_ORIENTATION, getIcon} from './utils.js';
 
 import Tooltip from './tooltip.js';
 
@@ -19,8 +19,8 @@ import Tooltip from './tooltip.js';
  * Get a dictionary of a GMenuItem's attributes
  *
  * @param {Gio.MenuModel} model - The menu model containing the item
- * @param {number} index - The index of the item in @model
- * @return {Object} A dictionary of the item's attributes
+ * @param {number} index - The index of the item in {@link model}
+ * @returns {object} A dictionary of the item's attributes
  */
 function getItemInfo(model, index) {
     const info = {
@@ -81,6 +81,7 @@ export class ListBox extends PopupMenu.PopupMenuSection {
         this.actor = new St.BoxLayout({
             x_expand: true,
             clip_to_allocation: true,
+            reactive: true,
         });
         this.actor._delegate = this;
 
@@ -92,12 +93,19 @@ export class ListBox extends PopupMenu.PopupMenuSection {
         this.actor.add_child(this.box);
 
         // Submenu Container
-        this.sub = new St.BoxLayout({
-            clip_to_allocation: true,
-            vertical: false,
-            visible: false,
-            x_expand: true,
-        });
+        this.sub = HAS_ST_ORIENTATION
+            ? new St.BoxLayout({
+                clip_to_allocation: true,
+                orientation: Clutter.Orientation.HORIZONTAL,  // GNOME 48
+                visible: false,
+                x_expand: true,
+            })
+            : new St.BoxLayout({
+                clip_to_allocation: true,
+                vertical: false,  // GNOME 46/47
+                visible: false,
+                x_expand: true,
+            });
         this.sub.set_pivot_point(1, 1);
         this.sub._delegate = this;
         this.actor.add_child(this.sub);
@@ -114,10 +122,19 @@ export class ListBox extends PopupMenu.PopupMenuSection {
         );
 
         // Handle keyboard navigation
-        this._submenuCloseKeyId = this.sub.connect(
-            'key-press-event',
-            this._onSubmenuCloseKey.bind(this)
-        );
+        if (HAS_CLUTTER_CONTROLLERS) {
+            const keyController = new Clutter.KeyController();
+            keyController.connect(
+                'key-press',
+                () => this._onSubmenuCloseKey(this.actor, keyController.get_key()[1])
+            );
+            this.actor.add_action(keyController);
+        } else {
+            this._submenuCloseKeyId = this.actor.connect(
+                'key-press-event',
+                (actor, event) => this._onSubmenuCloseKey(actor, event.get_key_symbol())
+            );
+        }
 
         // Refresh the menu when mapped
         this._mappedId = this.actor.connect(
@@ -153,25 +170,29 @@ export class ListBox extends PopupMenu.PopupMenuSection {
         }
     }
 
-    _onSubmenuCloseKey(actor, event) {
-        if (this.submenu && event.get_key_symbol() === Clutter.KEY_Left) {
-            this.submenu.submenu_for.setActive(true);
-            this.submenu = null;
+    _onSubmenuCloseKey(actor, key) {
+        if (this._parent && key === Clutter.KEY_Left) {
+            this.submenu_for.active = true;
+            this._parent.submenu = null;
             return Clutter.EVENT_STOP;
         }
 
         return Clutter.EVENT_PROPAGATE;
     }
 
-    _onSubmenuOpenKey(actor, event) {
+    _onSubmenuOpenKey(actor, key) {
         const item = actor._delegate;
 
-        if (item.submenu && event.get_key_symbol() === Clutter.KEY_Right) {
+        if (item.submenu && key === Clutter.KEY_Right) {
             this.submenu = item.submenu;
-            item.submenu.firstMenuItem.setActive(true);
+            item.submenu.firstMenuItem.active = true;
         }
 
         return Clutter.EVENT_PROPAGATE;
+    }
+
+    itemActivated() {
+        // no-op; handle item activation ourselves in _onGMenuItemActivate
     }
 
     _onGMenuItemActivate(item, event) {
@@ -179,12 +200,13 @@ export class ListBox extends PopupMenu.PopupMenuSection {
 
         if (item.submenu) {
             this.submenu = item.submenu;
+            item.submenu.firstMenuItem.active = true;
         } else if (item.action_name) {
             this.action_group.activate_action(
                 item.action_name,
                 item.action_target
             );
-            this.itemActivated();
+            super.itemActivated();
         }
     }
 
@@ -228,10 +250,19 @@ export class ListBox extends PopupMenu.PopupMenuSection {
         // Mark it as an expandable and open on right-arrow
         item.actor.add_accessible_state(Atk.StateType.EXPANDABLE);
 
-        item.actor.connect(
-            'key-press-event',
-            this._onSubmenuOpenKey.bind(this)
-        );
+        if (HAS_CLUTTER_CONTROLLERS) {
+            const keyController = new Clutter.KeyController();
+            keyController.connect(
+                'key-press',
+                () => this._onSubmenuOpenKey(item.actor, keyController.get_key()[1])
+            );
+            item.actor.add_action(keyController);
+        } else {
+            item.actor.connect(
+                'key-press-event',
+                (actor, event) => this._onSubmenuOpenKey(actor, event.get_key_symbol())
+            );
+        }
 
         // Create the submenu
         item.submenu = new ListBox({
@@ -286,6 +317,7 @@ export class ListBox extends PopupMenu.PopupMenuSection {
 
             prev.connectObject('activate', (item, event) => {
                 this.emit('activate', item);
+                this.submenu_for.active = true;
                 this._parent.submenu = null;
             }, this);
         }
@@ -318,7 +350,7 @@ export class ListBox extends PopupMenu.PopupMenuSection {
         } else {
             this.box.set_opacity(0);
             this.box.set_width(0);
-            this.sub.set_height(0);
+            this.box.set_height(0);
             this.box.visible = true;
         }
 
@@ -363,7 +395,8 @@ export class ListBox extends PopupMenu.PopupMenuSection {
         this.actor.disconnect(this._mappedId);
         this.box.disconnect(this._boxTransitionsCompletedId);
         this.sub.disconnect(this._subTransitionsCompletedId);
-        this.sub.disconnect(this._submenuCloseKeyId);
+        if (!HAS_CLUTTER_CONTROLLERS)
+            this.actor.disconnect(this._submenuCloseKeyId);
         this.model.disconnect(this._itemsChangedId);
 
         super.destroy();
@@ -464,24 +497,38 @@ export class IconBox extends PopupMenu.PopupMenuSection {
         Object.assign(this, params);
 
         // Main Actor
-        this.actor = new St.BoxLayout({
-            vertical: true,
-            x_expand: true,
-        });
+        this.actor = HAS_ST_ORIENTATION
+            ? new St.BoxLayout({
+                orientation: Clutter.Orientation.VERTICAL,  // GNOME 48
+                x_expand: true,
+            })
+            : new St.BoxLayout({
+                vertical: true,  // GNOME 46/47
+                x_expand: true,
+            });
         this.actor._delegate = this;
 
         // Button Box
         this.box._delegate = this;
         this.box.style_class = 'gsconnect-icon-box';
-        this.box.vertical = false;
+        if (HAS_ST_ORIENTATION)
+            this.box.orientation = Clutter.Orientation.HORIZONTAL;  // GNOME 48
+        else
+            this.box.vertical = false;  // GNOME 46/47
         this.actor.add_child(this.box);
 
         // Submenu Container
-        this.sub = new St.BoxLayout({
-            clip_to_allocation: true,
-            vertical: true,
-            x_expand: true,
-        });
+        this.sub = HAS_ST_ORIENTATION
+            ? new St.BoxLayout({
+                clip_to_allocation: true,
+                orientation: Clutter.Orientation.VERTICAL,  // GNOME 48
+                x_expand: true,
+            })
+            : new St.BoxLayout({
+                clip_to_allocation: true,
+                vertical: true,  // GNOME 46/47
+                x_expand: true,
+            });
         this.sub.connect('transitions-completed', this._onTransitionsCompleted);
         this.sub._delegate = this;
         this.actor.add_child(this.sub);
@@ -644,4 +691,3 @@ export class IconBox extends PopupMenu.PopupMenuSection {
         this._onItemsChanged(this.model, 0, 0, this.model.get_n_items());
     }
 }
-

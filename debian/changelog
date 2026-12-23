@@ -1,32 +1,53 @@
-gnome-shell-extension-gsconnect (63.Policorp-3) stable; urgency=medium
+gnome-shell-extension-gsconnect (74-1) unstable; urgency=medium
 
-  * Corrigir links tel e traducao
+  * New upstream release
 
- -- Vinicius Neves <vinicius.neves@policorp.com.br>  Tue, 27 Oct 2026 11:56:04 -0300
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Wed, 21 Oct 2026 09:58:53 +0200
 
-gnome-shell-extension-gsconnect (63.Policorp-2) stable; urgency=medium
+gnome-shell-extension-gsconnect (73-1) unstable; urgency=medium
 
-  * Add tradução do Menu
+  * New upstream release (Closes: #1148608)
+  * Update debhelper compat to 14
 
- -- Edson Juliano Drosdeck <edson@policorp.com.br>  Tue, 12 Aug 2025 14:51:12 -0400
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Sat, 03 Oct 2026 06:38:41 +0200
 
-gnome-shell-extension-gsconnect (63.Policorp-1) stable; urgency=medium
+gnome-shell-extension-gsconnect (72-1) unstable; urgency=medium
 
-  * Incrementado versao para instalar Policorp
+  * New upstream release (Closes: #1132287)
+  * Update Standards Version to 4.7.4
 
- -- Edson Juliano Drosdeck <edson@policorp.com.br>  Tue, 01 Jul 2025 16:34:28 +0000
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Fri, 01 May 2026 08:03:04 -0400
 
-gnome-shell-extension-gsconnect (58.Policorp-5) stable; urgency=medium
+gnome-shell-extension-gsconnect (71-1) unstable; urgency=medium
 
-  * Add manual em ingles
+  * New upstream release
+  * Remove debian/watch and use automatic Archive: GitHub instead
 
- -- Lucas Salles <lucas.salles@policorp.com.br>  Thu, 10 Apr 2025 13:53:16 +0000
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Mon, 17 Nov 2025 19:01:28 -0500
 
-gnome-shell-extension-gsconnect (58.Policorp-4) stable; urgency=medium
+gnome-shell-extension-gsconnect (67-2) unstable; urgency=medium
 
-  * Add versão Policorp para gnome 48
+  * Remove !nocheck annotation from Build-Depends: desktop-file-utils
+    (Closes: #1116747)
 
- -- Lucas Salles <lucas.salles@policorp.com.br>  Wed, 12 Mar 2025 14:42:32 -0300
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Tue, 30 Sep 2025 11:07:34 -0400
+
+gnome-shell-extension-gsconnect (67-1) unstable; urgency=medium
+
+  * New upstream release (LP: #2122485)
+  * Convert debian/watch to Version: 5
+  * Remove obsolete Rules-Requires-Root: no field
+  * Bump Standards Version to 4.7.2
+
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Fri, 19 Sep 2025 07:38:43 -0400
+
+gnome-shell-extension-gsconnect (62-1) unstable; urgency=medium
+
+  * New upstream release (Closes: #1101981)
+  * Remove remaining patch: applied in new release
+  * Automatically update supported GNOME Shell versions by parsing metadata.json
+
+ -- Jeremy Bícha <jbicha@ubuntu.com>  Thu, 10 Apr 2025 15:22:45 -0400
 
 gnome-shell-extension-gsconnect (58-3) unstable; urgency=high
 

@@ -8,6 +8,7 @@ import GObject from 'gi://GObject';
 
 import * as Components from '../components/index.js';
 import Config from '../../config.js';
+import * as Core from '../core.js';
 import * as DBus from '../utils/dbus.js';
 import  {Player} from '../components/mpris.js';
 import Plugin from '../plugin.js';
@@ -144,7 +145,7 @@ const MPRISPlugin = GObject.registerClass({
     /**
      * Handle an update for a remote player.
      *
-     * @param {Object} packet - A `kdeconnect.mpris` packet
+     * @param {object} packet - A `kdeconnect.mpris` packet
      */
     _handlePlayerUpdate(packet) {
         const player = this._players.get(packet.body.player);
@@ -174,7 +175,7 @@ const MPRISPlugin = GObject.registerClass({
      * Handle a request for player information or action.
      *
      * @param {Core.Packet} packet - a `kdeconnect.mpris.request`
-     * @return {undefined} no return value
+     * @returns {undefined} no return value
      */
     _handleRequest(packet) {
         // A request for the list of players
@@ -282,7 +283,7 @@ const MPRISPlugin = GObject.registerClass({
                     loopStatus: player.LoopStatus,
                     shuffle: player.Shuffle,
 
-                    // default values for members that will be filled conditionally
+                    // defaults for members that will be filled conditionally
                     albumArtUrl: '',
                     length: 0,
                     artist: '',
@@ -571,21 +572,13 @@ const PlayerRemote = GObject.registerClass({
                 const MPRISPlayerIface = Config.DBUS.lookup_interface('org.mpris.MediaPlayer2.Player');
 
                 if (this._applicationIface === null) {
-                    this._applicationIface = new DBus.Interface({
-                        g_instance: this,
-                        g_connection: this._connection,
-                        g_object_path: '/org/mpris/MediaPlayer2',
-                        g_interface_info: MPRISIface,
-                    });
+                    this._applicationIface = DBus.wrapObject(MPRISIface, this);
+                    this._applicationIface.export(this._connection, '/org/mpris/MediaPlayer2');
                 }
 
                 if (this._playerIface === null) {
-                    this._playerIface = new DBus.Interface({
-                        g_instance: this,
-                        g_connection: this._connection,
-                        g_object_path: '/org/mpris/MediaPlayer2',
-                        g_interface_info: MPRISPlayerIface,
-                    });
+                    this._playerIface = DBus.wrapObject(MPRISPlayerIface, this);
+                    this._playerIface.export(this._connection, '/org/mpris/MediaPlayer2');
                 }
             }
 
@@ -902,12 +895,12 @@ const PlayerRemote = GObject.registerClass({
             this._connection = null;
 
             if (this._applicationIface) {
-                this._applicationIface.destroy();
+                this._applicationIface.unexport();
                 this._applicationIface = null;
             }
 
             if (this._playerIface) {
-                this._playerIface.destroy();
+                this._playerIface.unexport();
                 this._playerIface = null;
             }
         }

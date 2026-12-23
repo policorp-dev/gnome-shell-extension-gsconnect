@@ -92,7 +92,7 @@ const _cFormat = new Intl.DateTimeFormat('default', {
  * Return a human-readable timestamp, formatted for longer contexts.
  *
  * @param {number} time - Milliseconds since the epoch (local time)
- * @return {string} A localized timestamp similar to what Android Messages uses
+ * @returns {string} A localized timestamp similar to what Android Messages uses
  */
 function getTime(time) {
     const date = new Date(time);
@@ -134,7 +134,7 @@ function getTime(time) {
  * Return a human-readable timestamp, formatted for shorter contexts.
  *
  * @param {number} time - Milliseconds since the epoch (local time)
- * @return {string} A localized timestamp similar to what Android Messages uses
+ * @returns {string} A localized timestamp similar to what Android Messages uses
  */
 function getShortTime(time) {
     const date = new Date(time);
@@ -175,13 +175,19 @@ function getShortTime(time) {
  * Return a human-readable timestamp, similar to `strftime()` with `%c`.
  *
  * @param {number} time - Milliseconds since the epoch (local time)
- * @return {string} A localized timestamp
+ * @returns {string} A localized timestamp
  */
 function getDetailedTime(time) {
     return _cFormat.format(time);
 }
 
 
+/**
+ * Make the avatar for an incoming message visible or invisible
+ *
+ * @param {ConversationMessage} row - The message row to modify
+ * @param {boolean} visible - Whether the avatar should be visible
+ */
 function setAvatarVisible(row, visible) {
     const incoming = row.message.type === Sms.MessageBox.INBOX;
 
@@ -383,9 +389,7 @@ const Conversation = GObject.registerClass({
                 continue;
 
             for (const contactNumber of contact.numbers) {
-                const cnumber = contactNumber.value.toPhoneNumber();
-
-                if (cnumber && (number.endsWith(cnumber) || cnumber.endsWith(number))) {
+                if (number.equalsPhoneNumber(contactNumber.value)) {
                     number = contactNumber.value;
                     break;
                 }
@@ -546,8 +550,8 @@ const Conversation = GObject.registerClass({
      * Create a message row, ensuring a contact object has been retrieved or
      * generated for the message.
      *
-     * @param {Object} message - A dictionary of message data
-     * @return {ConversationMessage} A message row
+     * @param {object} message - A dictionary of message data
+     * @returns {ConversationMessage} A message row
      */
     _createMessageRow(message) {
         // Ensure we have a contact
@@ -655,7 +659,7 @@ const Conversation = GObject.registerClass({
     /**
      * Log the next message in the conversation.
      *
-     * @param {Object} message - A message object
+     * @param {object} message - A message object
      */
     logNext(message) {
         try {
@@ -1071,10 +1075,10 @@ export const Window = GObject.registerClass({
     }
 
     /**
-     * Find the thread row for @contacts
+     * Find the thread row for {@link contacts}
      *
-     * @param {Object[]} contacts - A contact group
-     * @return {ConversationSummary|null} The thread row or %null
+     * @param {object[]} contacts - A contact group
+     * @returns {ConversationSummary|null} The thread row or %null
      */
     _getRowForContacts(contacts) {
         const addresses = Object.keys(contacts).map(address => {
@@ -1141,23 +1145,18 @@ export const Window = GObject.registerClass({
     }
 
     _includesAddress(addresses, addressObj) {
-        const number = addressObj.address.toPhoneNumber();
-
         for (const haystackObj of addresses) {
-            const tnumber = haystackObj.address.toPhoneNumber();
-
-            if (number.endsWith(tnumber) || tnumber.endsWith(number))
+            if (addressObj.address.equalsPhoneNumber(haystackObj.address))
                 return true;
         }
-
         return false;
     }
 
     /**
-     * Try and find an existing conversation widget for @message.
+     * Try and find an existing conversation widget for {@link message}.
      *
-     * @param {Object} message - A message object
-     * @return {Conversation|null} A conversation widget or %null
+     * @param {object} message - A message object
+     * @returns {Conversation|null} A conversation widget or %null
      */
     getConversationForMessage(message) {
         // TODO: This shouldn't happen?
@@ -1196,8 +1195,8 @@ export const Window = GObject.registerClass({
     }
 
     /**
-     * Set the contents of the message entry. If @pending is %false set the
-     * message of the currently selected conversation, otherwise mark the
+     * Set the contents of the message entry. If {@link pending} is %false set
+     * the message of the currently selected conversation, otherwise mark the
      * message to be set for the next selected conversation.
      *
      * @param {string} message - The message to place in the entry
@@ -1317,4 +1316,3 @@ export const ConversationChooser = GObject.registerClass({
         this.destroy();
     }
 });
-

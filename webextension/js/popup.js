@@ -7,7 +7,6 @@
 
 var CONNECTED = false;
 var DEVICES = [];
-// eslint-disable-next-line no-unused-vars
 var TARGET_URL = null;
 
 
@@ -19,8 +18,11 @@ const _MUTE = [
 ];
 
 
-// Simple error logging function
-// eslint-disable-next-line no-redeclare
+/**
+ * Simple error logging function
+ *
+ * @param {Error} error - A caught exception
+ */
 function logError(error) {
     if (!_MUTE.includes(error.message))
         console.error(error.message);
@@ -56,7 +58,7 @@ async function sendUrl(device, action, url) {
  * Create and return a device element for the popup menu
  *
  * @param {object} device - A JSON object describing a connected device
- * @return {HTMLElement} - A <div> element with icon, name and actions
+ * @returns {HTMLElement} - A <div> element with icon, name and actions
  */
 function getDeviceElement(device) {
     const deviceElement = document.createElement('div');
@@ -73,25 +75,29 @@ function getDeviceElement(device) {
     deviceElement.appendChild(deviceName);
 
     if (device.share) {
-        const shareButton = document.createElement('img');
+        const shareButton = document.createElement('button');
         shareButton.className = 'plugin-button';
-        shareButton.src = 'images/open-in-browser.svg';
-        shareButton.title = browser.i18n.getMessage('shareMessage');
+        const shareImage = document.createElement('img');
+        shareImage.src = 'images/open-in-browser.svg';
+        shareImage.title = browser.i18n.getMessage('shareMessage');
+        shareButton.appendChild(shareImage);
         shareButton.addEventListener(
             'click',
-            () => sendUrl(device.id, 'share', URL)
+            () => sendUrl(device.id, 'share', TARGET_URL)
         );
         deviceElement.appendChild(shareButton);
     }
 
     if (device.telephony) {
-        const telephonyButton = document.createElement('img');
+        const telephonyButton = document.createElement('button');
         telephonyButton.className = 'plugin-button';
-        telephonyButton.src = 'images/message.svg';
-        telephonyButton.title = browser.i18n.getMessage('smsMessage');
+        const telephonyImage = document.createElement('img');
+        telephonyImage.src = 'images/message.svg';
+        telephonyImage.title = browser.i18n.getMessage('smsMessage');
+        telephonyButton.appendChild(telephonyImage);
         telephonyButton.addEventListener(
             'click',
-            () => sendUrl(device.id, 'telephony', URL)
+            () => sendUrl(device.id, 'telephony', TARGET_URL)
         );
         deviceElement.appendChild(telephonyButton);
     }
@@ -136,8 +142,8 @@ function setPopup() {
 /**
  * Callback for receiving a message forwarded by background.js
  *
- * @param {Object} message - A JSON message object
- * @param {runtime.MessageSender} sender - The sender of the message.
+ * @param {object} message - A JSON message object
+ * @param {browser.runtime.MessageSender} sender - The sender of the message.
  */
 function onPortMessage(message, sender) {
     try {
@@ -185,4 +191,3 @@ async function onPopup() {
  */
 browser.runtime.onMessage.addListener(onPortMessage);
 document.addEventListener('DOMContentLoaded', onPopup);
-

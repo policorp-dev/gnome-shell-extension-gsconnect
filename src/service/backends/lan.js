@@ -8,12 +8,13 @@ import GObject from 'gi://GObject';
 
 import Config from '../../config.js';
 import * as Core from '../core.js';
+import Device from '../device.js';
 
 // Retain compatibility with GLib < 2.80, which lacks GioUnix
 let GioUnix;
 try {
     GioUnix = (await import('gi://GioUnix')).default;
-} catch (e) {
+} catch {
     GioUnix = {
         InputStream: Gio.UnixInputStream,
         OutputStream: Gio.UnixOutputStream,
@@ -42,7 +43,7 @@ try {
         Gio.SocketType.STREAM,
         Gio.SocketProtocol.TCP
     ).get_option(6, 5);
-} catch (e) {
+} catch {
     _LINUX_SOCKETS = false;
 }
 
@@ -73,6 +74,105 @@ export function _configureSocket(connection) {
     } catch (e) {
         debug(e, 'Configuring Socket');
     }
+}
+
+
+/**
+ * Resolve a network interface name to its index, for use as an IPv6 scope id.
+ *
+ * GJS exposes no binding for if_nametoindex(), so this reads sysfs. Returns 0
+ * (ie. no scope) on platforms without sysfs, which is correct for every address
+ * except link-local ones.
+ *
+ * @param {string} name - An interface name, eg. "wlan0"
+ * @returns {number} The interface index, or 0 if it could not be resolved
+ */
+export function _interfaceIndex(name) {
+    try {
+        const [ok, bytes] = GLib.file_get_contents(
+            `/sys/class/net/${name}/ifindex`);
+
+        if (ok)
+            return parseInt(new TextDecoder().decode(bytes).trim()) || 0;
+    } catch {
+        // Unknown interface, or no sysfs
+    }
+
+    return 0;
+}
+
+
+/**
+ * Format a host and port as a `lan://` URI, bracketing IPv6 literals so that
+ * the result can be parsed back unambiguously.
+ *
+ * @param {string} host - A hostname or IP address
+ * @param {number} port - A port number
+ * @returns {string} A `lan://` URI
+ */
+export function _formatAddress(host, port) {
+    if (typeof host === 'string' && host.includes(':'))
+        return `lan://[${host}]:${port}`;
+
+    return `lan://${host}:${port}`;
+}
+
+
+/**
+ * Parse a `<host>:<port>` string into a Gio.InetSocketAddress.
+ *
+ * Accepts a bracketed IPv6 literal with an optional zone
+ * (`[fe80::1%wlan0]:1716`) as well as the plain IPv4 form.
+ * Bare IPv6 literals are also accepted, since earlier versions
+ * stored them unbracketed in the `last-connection` setting.
+ *
+ * @param {string} address - The address to parse
+ * @param {number} defaultPort - The port to use if the address omits one
+ * @returns {?Gio.InetSocketAddress} A socket address, or %null if unparseable
+ */
+export function _parseSocketAddress(address, defaultPort) {
+    let host = address;
+    let portstr;
+    let scopeId = 0;
+
+    const bracketed = address.match(/^\[([^\]]+)\](?::(\d+))?$/);
+
+    if (bracketed !== null) {
+        host = bracketed[1];
+        portstr = bracketed[2];
+
+    // More than one colon means an IPv6 literal. It may or may not have a
+    // trailing port, and without brackets that is genuinely ambiguous, so
+    // prefer the reading where the whole string is an address.
+    } else if (address.indexOf(':') !== address.lastIndexOf(':')) {
+        if (Gio.InetAddress.new_from_string(address) === null) {
+            const sep = address.lastIndexOf(':');
+            host = address.slice(0, sep);
+            portstr = address.slice(sep + 1);
+        }
+
+    } else {
+        [host, portstr] = address.split(':');
+    }
+
+    // Split off a zone ("%wlan0"); link-local addresses are unusable without it
+    const zone = host.indexOf('%');
+
+    if (zone !== -1) {
+        scopeId = _interfaceIndex(host.slice(zone + 1));
+        host = host.slice(0, zone);
+    }
+
+    const inetAddress = Gio.InetAddress.new_from_string(host);
+
+    if (inetAddress === null)
+        return null;
+
+    return new Gio.InetSocketAddress({
+        address: inetAddress,
+        port: parseInt(portstr) || defaultPort,
+        scope_id: scopeId,
+    });
 }
 
 
@@ -148,6 +248,10 @@ export const ChannelService = GObject.registerClass({
         return this._channels;
     }
 
+    get id() {
+        return this.certificate.common_name;
+    }
+
     get port() {
         if (this._port === undefined)
             this._port = PROTOCOL_PORT_DEFAULT;
@@ -172,13 +276,6 @@ export const ChannelService = GObject.registerClass({
     }
 
     _initCertificate() {
-        if (GLib.find_program_in_path(Config.OPENSSL_PATH) === null) {
-            const error = new Error();
-            error.name = _('OpenSSL not found');
-            error.url = `${Config.PACKAGE_URL}/wiki/Error#openssl-not-found`;
-            throw error;
-        }
-
         const certPath = GLib.build_filenamev([
             Config.CONFIGDIR,
             'certificate.pem',
@@ -190,12 +287,7 @@ export const ChannelService = GObject.registerClass({
 
         // Ensure a certificate exists with our id as the common name
         this._certificate = Gio.TlsCertificate.new_for_paths(certPath, keyPath,
-            this.id);
-
-        // If the service ID doesn't match the common name, this is probably a
-        // certificate from an older version and we should amend ours to match
-        if (this.id !== this._certificate.common_name)
-            this._id = this._certificate.common_name;
+            null);
     }
 
     _initTcpListener() {
@@ -282,7 +374,7 @@ export const ChannelService = GObject.registerClass({
             this._udp6_source = this._udp6.create_source(GLib.IOCondition.IN, null);
             this._udp6_source.set_callback(this._onIncomingIdentity.bind(this, this._udp6));
             this._udp6_source.attach(null);
-        } catch (e) {
+        } catch {
             this._udp6 = null;
         }
 
@@ -360,12 +452,26 @@ export const ChannelService = GObject.registerClass({
     async _onIdentity(packet) {
         try {
             // Bail if the deviceId is missing
-            if (!packet.body.hasOwnProperty('deviceId'))
-                return;
+            if (!this.identity.body.deviceId)
+                throw new Error('missing deviceId');
 
             // Silently ignore our own broadcasts
             if (packet.body.deviceId === this.identity.body.deviceId)
                 return;
+
+            // Reject invalid device IDs
+            if (!Device.validateId(packet.body.deviceId))
+                throw new Error(`invalid deviceId "${packet.body.deviceId}"`);
+
+            if (!packet.body.deviceName)
+                throw new Error('missing deviceName');
+
+            // Sanitize invalid device names
+            if (!Device.validateName(packet.body.deviceName)) {
+                const sanitized = Device.sanitizeName(packet.body.deviceName);
+                debug(`Sanitized invalid device name "${packet.body.deviceName}" to "${sanitized}"`);
+                packet.body.deviceName = sanitized;
+            }
 
             debug(packet);
 
@@ -404,9 +510,9 @@ export const ChannelService = GObject.registerClass({
     /**
      * Broadcast an identity packet
      *
-     * If @address is not %null it may specify an IPv4 or IPv6 address to send
-     * the identity packet directly to, otherwise it will be broadcast to the
-     * default address, 255.255.255.255.
+     * If {@link address] is not %null it may specify an IPv4 or IPv6 address
+     * to send the identity packet directly to, otherwise it will be broadcast
+     * to the default address, 255.255.255.255.
      *
      * @param {string} [address] - An optional target IPv4 or IPv6 address
      */
@@ -415,12 +521,9 @@ export const ChannelService = GObject.registerClass({
             if (!this._networkAvailable)
                 return;
 
-            // Try to parse strings as <host>:<port>
-            if (typeof address === 'string') {
-                const [host, portstr] = address.split(':');
-                const port = parseInt(portstr) || this.port;
-                address = Gio.InetSocketAddress.new_from_string(host, port);
-            }
+            // Try to parse strings as <host>:<port>, including bracketed IPv6
+            if (typeof address === 'string')
+                address = _parseSocketAddress(address, this.port);
 
             // If we succeed, remember this host
             if (address instanceof Gio.InetSocketAddress) {
@@ -432,12 +535,19 @@ export const ChannelService = GObject.registerClass({
                 address = this._udp_address;
             }
 
-            // Broadcast on each open socket
-            if (this._udp6 !== null)
-                this._udp6.send_to(address, this.identity.serialize(), null);
+            // Send on a socket that can carry this address family. Note that
+            // when the IPv6 socket is dual-stack _initUdpListener() leaves
+            // _udp4 as null, so IPv4 targets fall through to it.
+            if (address.address.family === Gio.SocketFamily.IPV6) {
+                if (this._udp6 !== null)
+                    this._udp6.send_to(address, this.identity.serialize(), null);
 
-            if (this._udp4 !== null)
+            } else if (this._udp4 !== null) {
                 this._udp4.send_to(address, this.identity.serialize(), null);
+
+            } else if (this._udp6 !== null) {
+                this._udp6.send_to(address, this.identity.serialize(), null);
+            }
         } catch (e) {
             debug(e, address);
         }
@@ -545,7 +655,7 @@ export const Channel = GObject.registerClass({
     }
 
     get address() {
-        return `lan://${this.host}:${this.port}`;
+        return _formatAddress(this.host, this.port);
     }
 
     get certificate() {
@@ -596,7 +706,7 @@ export const Channel = GObject.registerClass({
      * Authenticate a TLS connection.
      *
      * @param {Gio.TlsConnection} connection - A TLS connection
-     * @return {Promise} A promise for the operation
+     * @returns {Promise} A promise for the operation
      */
     async _authenticate(connection) {
         // Standard TLS Handshake
@@ -668,7 +778,7 @@ export const Channel = GObject.registerClass({
      * Wrap the connection in Gio.TlsClientConnection and initiate handshake
      *
      * @param {Gio.TcpConnection} connection - The unauthenticated connection
-     * @return {Gio.TlsClientConnection} The authenticated connection
+     * @returns {Gio.TlsClientConnection} The authenticated connection
      */
     _encryptClient(connection) {
         _configureSocket(connection);
@@ -684,7 +794,7 @@ export const Channel = GObject.registerClass({
      * Wrap the connection in Gio.TlsServerConnection and initiate handshake
      *
      * @param {Gio.TcpConnection} connection - The unauthenticated connection
-     * @return {Gio.TlsServerConnection} The authenticated connection
+     * @returns {Gio.TlsServerConnection} The authenticated connection
      */
     _encryptServer(connection) {
         _configureSocket(connection);
@@ -698,6 +808,25 @@ export const Channel = GObject.registerClass({
         });
 
         return this._authenticate(connection);
+    }
+
+    async _exchangeIdentities() {
+        await this.sendPacket(this.backend.identity);
+        const identity = await this.readPacket();
+
+        if (this.identity.body.protocolVersion !== identity.body.protocolVersion) {
+            this.identity = null;
+            throw new Error(`Unexpected protocol version ${identity.protocolVersion}; ` +
+                            `handshake started with protocol version ${this.identity.protocolVersion}`);
+        }
+
+        if (this.identity.body.deviceId !== identity.body.deviceId) {
+            this.identity = null;
+            throw new Error(`Unexpected device ID "${identity.body.deviceId}"; ` +
+                            `handshake started with device ID "${this.identity.body.deviceId}"`);
+        }
+
+        this.identity = identity;
     }
 
     /**
@@ -729,7 +858,26 @@ export const Channel = GObject.registerClass({
             if (!this.identity.body.deviceId)
                 throw new Error('missing deviceId');
 
+            // Reject invalid device IDs
+            if (!Device.validateId(this.identity.body.deviceId))
+                throw new Error(`invalid deviceId "${this.identity.body.deviceId}"`);
+
+            if (!this.identity.body.deviceName)
+                throw new Error('missing deviceName');
+
+            // Sanitize invalid device names
+            if (!Device.validateName(this.identity.body.deviceName)) {
+                const sanitized = Device.sanitizeName(this.identity.body.deviceName);
+                debug(`Sanitized invalid device name "${this.identity.body.deviceName}" to "${sanitized}"`);
+                this.identity.body.deviceName = sanitized;
+            }
+
             this._connection = await this._encryptClient(connection);
+
+            // Starting with protocol version 8, the devices are expected to
+            // exchange identity packets again after TLS negotiation
+            if (this.identity.body.protocolVersion >= 8)
+                await this._exchangeIdentities();
         } catch (e) {
             this.close();
             throw e;
@@ -754,6 +902,11 @@ export const Channel = GObject.registerClass({
                 this.cancellable);
 
             this._connection = await this._encryptServer(connection);
+
+            // Starting with protocol version 8, the devices are expected to
+            // exchange identity packets again after TLS negotiation
+            if (this.identity.body.protocolVersion >= 8)
+                await this._exchangeIdentities();
         } catch (e) {
             this.close();
             throw e;
@@ -886,4 +1039,3 @@ export const Channel = GObject.registerClass({
         }
     }
 });
-

@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: gnome-shell-extension-gsconnect
 Source: https://github.com/andyholmes/gnome-shell-extension-gsconnect
+Upstream-Name: gnome-shell-extension-gsconnect
 
 Files: *
 Copyright: 2017 Andy Holmes
@@ -17,7 +17,7 @@ Copyright: 2008-2020, Pivotal Labs
 License: Expat
 
 Files: webextension/js/browser-polyfill.min.js*
-Copyright:  2016-2018 Mozilla
+Copyright: 2016-2018 Mozilla
 License: MPL-2.0
  This Source Code Form is subject to the terms of the Mozilla Public
  License, v. 2.0. If a copy of the MPL was not distributed with this
