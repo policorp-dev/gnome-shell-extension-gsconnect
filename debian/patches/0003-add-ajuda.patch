@@ -75,7 +75,7 @@ Index: gnome-shell-extension-gsconnect/src/preferences/service.js
 +
 +	let [success, pid, stdin, stdout, stderr] = GLib.spawn_async_with_pipes(
 +    	    null,               // caminho do diretório de trabalho
-+    	    ['evince', pdfPath], // comando e seus argumentos (usando a variável)
++    	    ['xdg-open', pdfPath], // comando e seus argumentos (usando a variável)
 +    	    null,               // variáveis de ambiente
 +    	    GLib.SpawnFlags.SEARCH_PATH, // flags de spawn
 +    	    null                // função de callback para quando o processo terminar

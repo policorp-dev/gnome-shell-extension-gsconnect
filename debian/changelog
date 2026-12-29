@@ -1,3 +1,9 @@
+gnome-shell-extension-gsconnect (63.Policorp-4) stable; urgency=medium
+
+  * alterado evince para xdg-open como leitor de pdf
+
+ -- Edson Juliano Drosdeck <edson@policorp.com.br>  Tue, 29 Dec 2026 14:17:18 +0000
+
 gnome-shell-extension-gsconnect (63.Policorp-3) stable; urgency=medium
 
   * Corrigir links tel e traducao

@@ -26,7 +26,8 @@ Depends: ${shlibs:Depends},
          gir1.2-gtk-3.0,
          libglib2.0-bin,
 	 gir1.2-webkit2-4.1,
-	 libwebkit2gtk-4.1-dev
+	 libwebkit2gtk-4.1-dev,
+	 papers
 Recommends: sshfs,
             libfolks-eds26,
             python3-nautilus,
